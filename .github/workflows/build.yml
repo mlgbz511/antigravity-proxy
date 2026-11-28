@@ -80,12 +80,13 @@ jobs:
         retention-days: 7
 
     - name: 归档旧版并同步 version.dll 到 antigravity-proxy-router
-      if: matrix.arch == 'x64' && github.event_name != 'pull_request' && secrets.ROUTER_PUSH_TOKEN != ''
+      if: matrix.arch == 'x64' && github.event_name != 'pull_request'
       shell: pwsh
       env:
         ROUTER_PUSH_TOKEN: ${{ secrets.ROUTER_PUSH_TOKEN }}
       run: |
         $ErrorActionPreference = 'Stop'
+        if (-not $env:ROUTER_PUSH_TOKEN) { Write-Host 'ROUTER_PUSH_TOKEN not set, skipping sync.'; exit 0 }
         $newDll = (Resolve-Path 'output/ide/version.dll').Path
         $routerDir = Join-Path $env:RUNNER_TEMP 'antigravity-proxy-router'
         git clone "https://x-access-token:$($env:ROUTER_PUSH_TOKEN)@github.com/mlgbz511/antigravity-proxy-router.git" $routerDir
