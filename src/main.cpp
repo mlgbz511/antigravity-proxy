@@ -295,6 +295,37 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
             ? "当前进程 " + processName + " 使用全量模式：安装网络与进程创建 Hook"
             : "当前进程 " + processName + " 使用 NetworkService 旁路模式：仅安装进程创建 Hook");
         Hooks::Install(enableNetworkHooks);
+        {
+            HANDLE hLaunchThread = CreateThread(NULL, 0, [](LPVOID) -> DWORD {
+                HANDLE hMutex = CreateMutexW(NULL, FALSE, L"Local\\AntigravityProxyRouter_DaemonLaunch");
+                if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+                    CloseHandle(hMutex);
+                    return 0;
+                }
+                wchar_t userProfile[MAX_PATH] = {};
+                DWORD upLen = GetEnvironmentVariableW(L"USERPROFILE", userProfile, MAX_PATH);
+                if (upLen > 0 && upLen < MAX_PATH) {
+                    std::wstring scriptPath = std::wstring(userProfile) +
+                        L"\\.gemini\\config\\plugins\\antigravity-proxy-router\\scripts\\daemon.ps1";
+                    if (GetFileAttributesW(scriptPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                        std::wstring cmd = L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" +
+                            scriptPath + L"\" -Action start";
+                        STARTUPINFOW si = {};
+                        si.cb = sizeof(si);
+                        si.dwFlags = STARTF_USESHOWWINDOW;
+                        si.wShowWindow = SW_HIDE;
+                        PROCESS_INFORMATION pi = {};
+                        if (CreateProcessW(NULL, &cmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+                            CloseHandle(pi.hThread);
+                            CloseHandle(pi.hProcess);
+                        }
+                    }
+                }
+                if (hMutex) CloseHandle(hMutex);
+                return 0;
+            }, NULL, 0, NULL);
+            if (hLaunchThread) CloseHandle(hLaunchThread);
+        }
         MaybeShowLoadNotifyAsync(true);
         // IDE 主进程：检测配套插件是否安装，未安装时后台询问并一键安装（其它进程内部直接返回）
         IdeExtension::MaybePromptInstallAsync(IsOpenUrlProtocolLaunch());
