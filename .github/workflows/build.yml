@@ -78,3 +78,35 @@ jobs:
           output/使用说明.md
         if-no-files-found: error
         retention-days: 7
+
+    - name: 归档旧版并同步 version.dll 到 antigravity-proxy-router
+      if: matrix.arch == 'x64' && github.event_name != 'pull_request' && secrets.ROUTER_PUSH_TOKEN != ''
+      shell: pwsh
+      env:
+        ROUTER_PUSH_TOKEN: ${{ secrets.ROUTER_PUSH_TOKEN }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $newDll = (Resolve-Path 'output/ide/version.dll').Path
+        $routerDir = Join-Path $env:RUNNER_TEMP 'antigravity-proxy-router'
+        git clone "https://x-access-token:$($env:ROUTER_PUSH_TOKEN)@github.com/mlgbz511/antigravity-proxy-router.git" $routerDir
+        $targetDll = Join-Path $routerDir 'assets\bin\version.dll'
+        $newHash = (Get-FileHash $newDll -Algorithm SHA256).Hash
+        if (Test-Path $targetDll) {
+          $oldHash = (Get-FileHash $targetDll -Algorithm SHA256).Hash
+          if ($oldHash -eq $newHash) {
+            Write-Host 'version.dll unchanged, skipping sync.'
+            exit 0
+          }
+          $dateTag = Get-Date -Format 'yyyy-MM-dd'
+          $archiveDir = Join-Path $routerDir "assets\bin\archive\$dateTag"
+          New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null
+          Move-Item -Path $targetDll -Destination (Join-Path $archiveDir 'version.dll') -Force
+        } else {
+          New-Item -ItemType Directory -Path (Split-Path $targetDll -Parent) -Force | Out-Null
+        }
+        Copy-Item -Path $newDll -Destination $targetDll -Force
+        git -C $routerDir config user.name 'github-actions[bot]'
+        git -C $routerDir config user.email 'github-actions[bot]@users.noreply.github.com'
+        git -C $routerDir add assets/bin
+        git -C $routerDir commit -m "chore: sync version.dll from antigravity-proxy (${{ github.sha }})"
+        git -C $routerDir push origin main
